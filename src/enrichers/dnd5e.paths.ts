@@ -68,7 +68,10 @@ export function literalActorFields(rollType: string | undefined, ctx: PathContex
       return ["system.attributes.concentration.bonuses.save"];
     case "damage":
     case "healing":
-      return ctx.actionType ? [`system.bonuses.${ctx.actionType}.damage`] : [];
+      // dnd5e 6 moved the bonus to `rolls.damage`.
+      return ctx.actionType
+        ? [`system.rolls.damage.${ctx.actionType}.bonus`, `system.bonuses.${ctx.actionType}.damage`]
+        : [];
     default:
       return [];
   }

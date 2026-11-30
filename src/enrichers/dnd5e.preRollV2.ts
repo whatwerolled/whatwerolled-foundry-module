@@ -33,7 +33,7 @@ function attackInfo(activity: AttackActivity): Record<string, unknown> {
 }
 
 function onPreRoll(rollConfig: RollConfig, _dialog: unknown, messageConfig: MessageConfig): void {
-  const rollType = rollTypeFromConfig(messageConfig);
+  const rollType = rollTypeFromConfig(rollConfig, messageConfig);
   if (!rollType || !SUPPORTED_ROLL_TYPES.has(rollType)) return;
   messageConfigByProcess.set(rollConfig, messageConfig);
 

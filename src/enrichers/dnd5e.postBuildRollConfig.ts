@@ -104,11 +104,13 @@ function proficiencyMultiplier(
   if (rollType === RollType.Tool && rollConfig.tool) {
     return system.tools?.[rollConfig.tool]?.value ?? 0;
   }
+  // dnd5e 6 moved these to `save.prof` / `check.prof`; the old names are a shim it drops.
+  const abilityData = ability ? system.abilities?.[ability] : undefined;
   if (rollType === RollType.Save && ability) {
-    return system.abilities?.[ability]?.saveProf?.multiplier ?? 0;
+    return abilityData?.save?.prof?.multiplier ?? abilityData?.saveProf?.multiplier ?? 0;
   }
   if (rollType === RollType.Ability && ability) {
-    return system.abilities?.[ability]?.checkProf?.multiplier ?? 0;
+    return abilityData?.check?.prof?.multiplier ?? abilityData?.checkProf?.multiplier ?? 0;
   }
   return undefined;
 }
@@ -147,7 +149,7 @@ function onPostBuild(rollConfig: RollConfig, builtConfig: BuiltRollConfig, index
   // dnd5e's own roll type, or ours where we know better than it does — a
   // concentration save is a plain "save" to dnd5e, and its bonus field is a different
   // one, so reading only dnd5e's answer would never claim it.
-  const nativeType = messageConfig ? rollTypeFromConfig(messageConfig) : undefined;
+  const nativeType = messageConfig ? rollTypeFromConfig(rollConfig, messageConfig) : undefined;
   const rollType = messageConfig
     ? ((getFlag(messageConfig).rollType as string | undefined) ?? nativeType)
     : undefined;

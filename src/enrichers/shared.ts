@@ -1,4 +1,5 @@
 import { MODULE_ID } from "../constants";
+import { RollType } from "../types";
 
 /**
  * Shared plumbing for the per-hook enrichers.
@@ -80,6 +81,8 @@ export type RollConfig = {
       abilities?: Record<
         string,
         | {
+            save?: { prof?: { multiplier?: number } };
+            check?: { prof?: { multiplier?: number } };
             saveProf?: { multiplier?: number };
             checkProf?: { multiplier?: number };
           }
@@ -94,6 +97,8 @@ export type MessageConfig = {
     // Deliberately narrow: our own flag must be written under the DOTTED key (see
     // FLAG_KEY below), never nested here, so this shape doesn't accept it.
     flags?: { dnd5e?: { roll?: { type?: string } } };
+    type?: string;
+    system?: { type?: string };
   };
 };
 
@@ -107,16 +112,30 @@ export type AttackActivity = {
 export const messageConfigByProcess = new WeakMap<RollConfig, MessageConfig>();
 
 /**
- * dnd5e mostly nests the roll flag (`data.flags.dnd5e.roll`), but hit-die rolls
- * stash it under the flattened key `"flags.dnd5e.roll"` (expanded later). Read
- * both so every roll type is recognised at preroll time.
+ * The roll's type, in the terms of dnd5e 5's roll flag.
+ *
+ * dnd5e 5 mostly nests that flag (`data.flags.dnd5e.roll`), but hit-die rolls stash
+ * it under the flattened key `"flags.dnd5e.roll"` (expanded later). dnd5e 6 drops the
+ * flag and types the message itself, folding ability, skill and tool checks into one
+ * `check` and a death save into `save` — the hook being fired still tells them apart.
  */
-export function rollTypeFromConfig(messageConfig: MessageConfig): string | undefined {
+export function rollTypeFromConfig(
+  rollConfig: RollConfig,
+  messageConfig: MessageConfig,
+): string | undefined {
   const data = messageConfig?.data;
-  const nested = data?.flags?.dnd5e?.roll?.type;
-  if (nested) return nested;
-  const flat = (data?.["flags.dnd5e.roll"] as { type?: string } | undefined)?.type;
-  return flat;
+  const flagged =
+    data?.flags?.dnd5e?.roll?.type ??
+    (data?.["flags.dnd5e.roll"] as { type?: string } | undefined)?.type;
+  if (flagged) return flagged;
+  if (data?.type === "check") {
+    const hooks = rollConfig.hookNames ?? [];
+    if (hooks.includes(RollType.Skill)) return RollType.Skill;
+    if (hooks.includes(RollType.Tool)) return RollType.Tool;
+    return RollType.Ability;
+  }
+  if (data?.type === RollType.Save && data.system?.type === RollType.Death) return RollType.Death;
+  return data?.type;
 }
 
 // Write our flag under the flattened key dnd5e itself uses (`"flags.dnd5e.roll"`)
