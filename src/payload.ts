@@ -96,7 +96,12 @@ function buildCollectedData(message: ChatMessage): CollectedData {
     flags?: Record<string, unknown>;
     rolls?: string[];
     flavor?: string;
+    type: string;
+    system: Record<string, unknown>;
   };
+  // `deltas` snapshots whole documents a roll used up (e.g. the last arrow), GM-only
+  // text included, so it stays behind.
+  const { deltas: _deltas, ...messageSystem } = source.system ?? {};
   return {
     messageCreatedAt: new Date(message.timestamp),
     messageModifiedAt: new Date(message._stats.modifiedTime!),
@@ -111,6 +116,8 @@ function buildCollectedData(message: ChatMessage): CollectedData {
     system: systemOf(),
     module: { version: game?.modules?.get(MODULE_ID)?.version ?? "" },
     flavor: source.flavor ?? "",
+    messageType: source.type,
+    messageSystem,
     // Foundry's own flags pass through untouched; our own section gains the items the
     // system named for itself (pf2e). Descriptions are filled in afterwards — they
     // need to be read asynchronously. See item-details.ts.

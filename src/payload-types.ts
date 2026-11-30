@@ -82,6 +82,8 @@ export type CollectedData = {
   system: SystemInfo;
   module: ModuleInfo;
   flavor: string;
+  messageType: string;
+  messageSystem: Record<string, unknown>;
   flags: Record<string, unknown>;
   rolls: Record<string, unknown>[];
 };
