@@ -3,6 +3,11 @@
 Written for GMs — what changed at your table, not commit logs. Each version's
 section here becomes that release's notes on GitHub and Foundry.
 
+## 0.9.0
+
+**Now works with D&D 5e 6.** Rolls made with it lost their skill, ability, targets and
+item, and their bonuses lost the item that granted them. All of it is recorded again.
+
 ## 0.8.0
 
 **Fewer updates are sent.** Each roll is now sent only by the player who rolled it and the
