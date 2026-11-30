@@ -1,4 +1,5 @@
 import { MODULE_ID } from "../constants";
+import { RollType } from "../types";
 import { capturePartValues } from "./parts";
 import { attributeFieldParts, initiativeAbility } from "./dnd5e.attribution";
 import { itemEntries } from "./shared";
@@ -57,11 +58,15 @@ function applyInitiativePatch(): void {
       if (!config || config.options?.fixed !== undefined) return roll;
       // `@mod` here is the initiative ability's modifier; naming it is what turns a
       // bare number on the card into "Dexterity modifier".
-      const captured = capturePartValues(config.parts, config.data, initiativeAbility(this));
+      const ability = initiativeAbility(this);
+      const captured = capturePartValues(config.parts, config.data, ability);
       // Attribute the same two ways `postBuildRollConfig` does — an initiative bonus
       // comes from an item as often as any other check does (a Stone of Good Luck
       // adds to every one), and without this it reads as a bare "check bonus".
-      const parts = attributeFieldParts(captured, this, config.data, {});
+      const parts = attributeFieldParts(captured, this, config.data, {
+        rollType: RollType.Initiative,
+        ability,
+      });
       if (parts.length) {
         const items = itemEntries(parts.flatMap((p) => p.from ?? []));
         roll.options ??= {};

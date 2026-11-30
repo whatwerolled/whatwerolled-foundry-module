@@ -1,7 +1,7 @@
 import { type AttributedPart, type ItemRef } from "./shared";
 import { kindOf } from "../kinds";
 import { deterministicValue } from "./parts";
-import { actorFieldForSource, type PathContext } from "./dnd5e.paths";
+import { actorFieldsForSource, type PathContext } from "./dnd5e.paths";
 
 /**
  * Only additions can be read as "this item gave +N" — dnd5e's own attribution counts
@@ -21,6 +21,9 @@ type EffectLike = {
   isSuppressed?: boolean;
   changes?: Change[];
   parent?: { documentName?: string; id?: string; name?: string; img?: string; type?: string };
+  /** dnd5e's redirect of a change written against a moved field to where it now
+   *  applies (`active-effect.mjs` `_applyChangeShim`). */
+  _applyChangeShim?: (change: Change) => Change;
 };
 type ActorLike = {
   _source?: object;
@@ -54,12 +57,14 @@ type Contribution = { value: number; item?: ItemRef };
 /**
  * What the actor's own data and each Active Effect contribute to one bonus field.
  *
- * dnd5e's rule (`Actor5e#_prepareActiveEffectAttributions`) minus its legacy-key
- * shim: the change's key must equal the field exactly — never a guess from the value —
- * and its mode must be ADD. An effect written against a legacy key is therefore
- * counted by dnd5e and missed here, which the count check below turns into "nothing
- * attributed" rather than a wrong name. The base is the actor's stored value before
- * any effect, read from `_source`, so the pieces sum to what the roll used.
+ * dnd5e's rule (`Actor5e#_prepareActiveEffectAttributions`): the change's key must
+ * equal the field exactly — never a guess from the value — and its mode must be ADD.
+ * The key is the one dnd5e applies the change to, after its shim: dnd5e 6 moved the
+ * bonus fields (`system.bonuses.abilities.save` → `system.rolls.ability.save.bonus`)
+ * but leaves effects written against the old keys, the SRD's own included, and
+ * redirects them as it applies them (`active-effect.mjs` SHIM_FIELDS). The base is
+ * the actor's stored value before any effect, read from `_source`, so the pieces sum
+ * to what the roll used.
  */
 function contributionsForField(actor: ActorLike, field: string, rollData: unknown): Contribution[] {
   const RollGlobal = (globalThis as { Roll?: typeof Roll }).Roll;
@@ -79,7 +84,8 @@ function contributionsForField(actor: ActorLike, field: string, rollData: unknow
 
   for (const effect of actor.allApplicableEffects?.() ?? []) {
     if (effect.disabled || effect.isSuppressed) continue;
-    for (const change of effect.changes ?? []) {
+    for (const written of effect.changes ?? []) {
+      const change = effect._applyChangeShim?.(written) ?? written;
       if (change.key !== field || !isAddition(change)) continue;
       const value = resolve(String(change.value ?? ""));
       if (!value) continue;
@@ -266,13 +272,16 @@ export function attributeItemParts(parts: AttributedPart[], rollConfig: unknown)
  * pairs a source with a term by its value, so handing it three contributions for two
  * terms invites a bonus being paired with someone else's number. When they don't
  * match (a MULTIPLY change, a formula needing dice, an effect suppressed after the
- * roll was built) the original parts are kept — an unnamed bonus is better than a
+ * roll was built, a dnd5e 6 rule-type change, which adds to the roll without passing
+ * through any field) the original parts are kept — an unnamed bonus is better than a
  * wrongly named one.
  *
  * Parts are grouped by FIELD rather than by source name, because two of dnd5e's
  * rollData keys can read the same field (`@checkBonus` and `@abilityCheckBonus` both
  * come from `system.bonuses.abilities.check`); grouping by name would leave the
- * second one out of the payload entirely.
+ * second one out of the payload entirely. A reference can also read several fields
+ * at once — dnd5e 6's `@ruleBonus` sums every bonus field the roll consults — and
+ * then those fields' contributions are matched together.
  */
 export function attributeFieldParts(
   parts: AttributedPart[],
@@ -285,22 +294,23 @@ export function attributeFieldParts(
   if (!actor?.allApplicableEffects) return parts;
 
   // A literal-pushed bonus already records the field itself as its source.
-  const fieldOf = (part: AttributedPart): string | undefined =>
-    actorFieldForSource(part.source, ctx) ??
-    (part.source.startsWith("system.") ? part.source : undefined);
+  const fieldsOf = (part: AttributedPart): string[] | undefined =>
+    actorFieldsForSource(part.source, ctx) ??
+    (part.source.startsWith("system.") ? [part.source] : undefined);
 
   const out: AttributedPart[] = [];
   const claimed = new Set<string>();
   for (const part of parts) {
-    const field = fieldOf(part);
-    if (!field) {
+    const fields = fieldsOf(part);
+    if (!fields) {
       out.push(part);
       continue;
     }
-    if (claimed.has(field)) continue;
-    claimed.add(field);
-    const fromField = parts.filter((p) => fieldOf(p) === field);
-    const contributions = contributionsForField(actor, field, rollData);
+    const key = fields.join();
+    if (claimed.has(key)) continue;
+    claimed.add(key);
+    const fromField = parts.filter((p) => fieldsOf(p)?.join() === key);
+    const contributions = fields.flatMap((field) => contributionsForField(actor, field, rollData));
     if (
       !contributions.length ||
       contributions.length !== fromField.length ||

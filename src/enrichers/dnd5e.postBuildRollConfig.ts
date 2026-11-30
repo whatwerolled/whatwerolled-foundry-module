@@ -27,11 +27,17 @@ import {
   rollingItemOf,
 } from "./dnd5e.attribution";
 
-function pathContext(rollConfig: RollConfig): PathContext {
+function pathContext(
+  rollConfig: RollConfig,
+  rollType: string | undefined,
+  ability: string | undefined,
+): PathContext {
   return {
     skill: rollConfig.skill,
     tool: rollConfig.tool,
     actionType: rollConfig.subject?.getActionType?.(rollConfig.attackMode),
+    rollType,
+    ability,
   };
 }
 
@@ -45,16 +51,11 @@ const isDamage = (rollType: string | undefined): boolean =>
  * index 0 (`base-activity.mjs` _processDamagePart), so claiming it against a later
  * part would credit a second part that happens to read the same to the wrong source.
  */
-function literalFields(
-  rollConfig: RollConfig,
-  rollType: string | undefined,
-  ctx: PathContext,
-  index: number,
-): LiteralField[] {
+function literalFields(rollConfig: RollConfig, ctx: PathContext, index: number): LiteralField[] {
   const actor = rollConfig.subject?.actor ?? rollConfig.subject;
-  if (!actor || (isDamage(rollType) && index !== 0)) return [];
+  if (!actor || (isDamage(ctx.rollType) && index !== 0)) return [];
   const fields: LiteralField[] = [];
-  for (const source of literalActorFields(rollType, ctx)) {
+  for (const source of literalActorFields(ctx)) {
     const raw = foundry.utils.getProperty(actor as object, source);
     const formula = typeof raw === "number" ? String(raw) : (raw as string | undefined)?.trim();
     if (formula) fields.push({ source, formula });
@@ -104,11 +105,13 @@ function proficiencyMultiplier(
   if (rollType === RollType.Tool && rollConfig.tool) {
     return system.tools?.[rollConfig.tool]?.value ?? 0;
   }
+  // dnd5e 6 moved these to `save.prof` / `check.prof`; the old names are a shim it drops.
+  const abilityData = ability ? system.abilities?.[ability] : undefined;
   if (rollType === RollType.Save && ability) {
-    return system.abilities?.[ability]?.saveProf?.multiplier ?? 0;
+    return abilityData?.save?.prof?.multiplier ?? abilityData?.saveProf?.multiplier ?? 0;
   }
   if (rollType === RollType.Ability && ability) {
-    return system.abilities?.[ability]?.checkProf?.multiplier ?? 0;
+    return abilityData?.check?.prof?.multiplier ?? abilityData?.checkProf?.multiplier ?? 0;
   }
   return undefined;
 }
@@ -119,16 +122,16 @@ function onPostBuild(rollConfig: RollConfig, builtConfig: BuiltRollConfig, index
   // not back onto `rollConfig.ability`. Prefer the per-roll value. Attacks/damage
   // keep the ability on the activity (rollConfig.subject) — so `@mod` normalizes.
   const data = builtConfig.data as { abilityId?: string } | undefined;
+  // Initiative rolled through its own dialog carries no roll type and names no ability
+  // anywhere, so `@mod` would reach the card as a bare number — while the same
+  // character rolling from the combat tracker gets it named. Its own hook is what says
+  // which roll this is.
+  const initiativeDialog = rollConfig.hookNames?.includes("initiativeDialog");
   const ability =
     data?.abilityId ??
     rollConfig.ability ??
     (rollConfig.subject as unknown as AttackActivity | undefined)?.ability ??
-    // Initiative rolled through its own dialog names no ability anywhere, so `@mod`
-    // would reach the card as a bare number — while the same character rolling from
-    // the combat tracker gets it named. Its own hook is what says which roll this is.
-    (rollConfig.hookNames?.includes("initiativeDialog")
-      ? initiativeAbility(rollConfig.subject)
-      : undefined);
+    (initiativeDialog ? initiativeAbility(rollConfig.subject) : undefined);
 
   // What the player actually chose in the dialog. dnd5e puts those choices on the
   // BUILT roll's options (`attack.mjs` _buildAttackConfig) and never writes them back
@@ -147,12 +150,16 @@ function onPostBuild(rollConfig: RollConfig, builtConfig: BuiltRollConfig, index
   // dnd5e's own roll type, or ours where we know better than it does — a
   // concentration save is a plain "save" to dnd5e, and its bonus field is a different
   // one, so reading only dnd5e's answer would never claim it.
-  const nativeType = messageConfig ? rollTypeFromConfig(messageConfig) : undefined;
+  const nativeType = messageConfig ? rollTypeFromConfig(rollConfig, messageConfig) : undefined;
   const rollType = messageConfig
     ? ((getFlag(messageConfig).rollType as string | undefined) ?? nativeType)
     : undefined;
-  const ctx = pathContext(config);
-  const claimable = literalFields(config, rollType, ctx, index);
+  const ctx = pathContext(
+    config,
+    rollType ?? (initiativeDialog ? RollType.Initiative : undefined),
+    ability,
+  );
+  const claimable = literalFields(config, ctx, index);
   const captured = capturePartValues(builtConfig.parts, builtConfig.data, ability, claimable);
   // The item the roll came from. Recorded as a role of its own rather than left to
   // dnd5e's `flags.dnd5e.item`, which it does not set for every roll — a recharge
