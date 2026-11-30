@@ -17,6 +17,7 @@ And for the things the roll used, so the app can show them instead of an id:
 - each item, spell or feature involved — its name, its icon, and its description
   as plain text (long ones are cut short);
 - the game's own rule text behind a weapon mastery the attack used;
+- the creatures a roll was aimed at — their names, pictures and armour class;
 - the token's picture as well as the character's portrait, so a card can show
   whichever stood in for them.
 
